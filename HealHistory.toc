@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: Heal History
+## Notes: Icon strip of your recent healing spells, for Litany of Light.
+## Author: Joipov
+## Version: 1.0.0
+## Category: |cff8b5cf6Joipov|r Tools
+## IconTexture: Interface\Icons\Spell_Holy_FlashHeal
+## SavedVariables: HealHistoryDB
+## OptionalDeps: LibStub, LibDataBroker-1.1, LibDBIcon-1.0
+## AddonCompartmentFunc: HealHistory_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: HealHistory_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: HealHistory_OnAddonCompartmentLeave
+## AllowLoadGameType: forever
+## ExcludeLoadGameType: standard, classic
+## X-License: GPL-3.0-or-later
+## X-Website: https://github.com/joipov/HealHistory
+
+Database.lua
+Heals.lua
+Display.lua
+Events.lua
+MinimapButton.lua
+Profile.lua
+Options.lua
