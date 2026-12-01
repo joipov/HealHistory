@@ -3,7 +3,7 @@ local _, ns = ...
 -- Saved variables: defaults and validation. Plain Lua, so the tests can load
 -- it without a client.
 
-local DB_VERSION = 1
+local DB_VERSION = 3
 local MINIMAP_POS = 175
 
 local POINTS = {
@@ -30,13 +30,12 @@ local ANIMS = {
 	slide = true,
 }
 
--- Scalars only. Tables are built fresh in EnsureTables.
+-- Scalars only. Color tables are built in EnsureTables.
 local defaults = {
 	enabled = true,
 	showMinimapButton = true,
 	debug = false,
 	lockPosition = true,
-	highlightLast = true,
 	grow = "LEFT",
 	animation = "slide",
 	iconSize = 36,
@@ -44,11 +43,18 @@ local defaults = {
 	iconSpacing = 1,
 	iconZoom = 0.08,
 	opacity = 100,
-	fadeTime = 0,
+	fadeTime = 10,
+	castOpacity = 75,
+	keepOpacity = 50,
+	outlineSize = 1,
 	point = "CENTER",
 	relPoint = "CENTER",
 	x = 0,
 	y = 160,
+}
+
+local COLOR_DEFAULTS = {
+	outline = { 0, 0, 0 },
 }
 
 local function ClampNumber(value, lo, hi, fallback)
@@ -75,11 +81,22 @@ local function Anchor(value, fallback)
 	return Choice(value, POINTS, fallback)
 end
 
+local function EnsureColor(db, key, fallback)
+	if type(db[key]) ~= "table" then
+		db[key] = {}
+	end
+	local row = db[key]
+	row.r = ClampNumber(row.r, 0, 1, fallback[1])
+	row.g = ClampNumber(row.g, 0, 1, fallback[2])
+	row.b = ClampNumber(row.b, 0, 1, fallback[3])
+end
+
 local function EnsureTables(db)
 	if type(db.minimapIcon) ~= "table" then
 		db.minimapIcon = {}
 	end
 	db.minimapIcon.minimapPos = ClampNumber(db.minimapIcon.minimapPos, 0, 360, MINIMAP_POS)
+	EnsureColor(db, "outline", COLOR_DEFAULTS.outline)
 end
 
 local function CopyDefaults(db)
@@ -100,6 +117,9 @@ local function Validate(db)
 	db.iconZoom = ClampNumber(db.iconZoom, 0, 0.20, defaults.iconZoom)
 	db.opacity = math.floor(ClampNumber(db.opacity, 10, 100, defaults.opacity) + 0.5)
 	db.fadeTime = math.floor(ClampNumber(db.fadeTime, 0, 60, defaults.fadeTime) + 0.5)
+	db.castOpacity = math.floor(ClampNumber(db.castOpacity, 0, 100, defaults.castOpacity) + 0.5)
+	db.keepOpacity = math.floor(ClampNumber(db.keepOpacity, 0, 100, defaults.keepOpacity) + 0.5)
+	db.outlineSize = math.floor(ClampNumber(db.outlineSize, 0, 4, defaults.outlineSize) + 0.5)
 	db.point = Anchor(db.point, defaults.point)
 	db.relPoint = Anchor(db.relPoint, defaults.relPoint)
 	db.x = math.floor(ClampNumber(db.x, -4000, 4000, defaults.x) + 0.5)
@@ -108,6 +128,17 @@ local function Validate(db)
 end
 
 local function MigrateDB(db)
+	local version = type(db.version) == "number" and db.version or 0
+	if version < 2 then
+		if db.fadeTime == nil or db.fadeTime == 0 then
+			db.fadeTime = defaults.fadeTime
+		end
+	end
+	if version < 3 then
+		db.highlightLast = nil
+		db.highlightSize = nil
+		db.highlight = nil
+	end
 	db.version = DB_VERSION
 end
 
@@ -118,6 +149,10 @@ function ns.ResetSettings(db)
 	for key, value in pairs(defaults) do
 		db[key] = value
 	end
+	db.outline = nil
+	db.highlight = nil
+	db.highlightLast = nil
+	db.highlightSize = nil
 	Validate(db)
 end
 
@@ -131,4 +166,5 @@ function ns.LoadDB(saved)
 end
 
 ns.defaults = defaults
+ns.COLOR_DEFAULTS = COLOR_DEFAULTS
 ns.DB_VERSION = DB_VERSION

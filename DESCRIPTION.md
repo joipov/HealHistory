@@ -2,7 +2,7 @@
 
 For World of Warcraft: Forever (Classic Plus).
 
-**Your last healing spells, as icons.** Built for **Litany of Light**: that talent refunds mana when the heal you just cast has a different name than the one before it. The newest icon is the name it remembers. Recasting that same heal is marked while the cast is still going.
+**Your last healing spells, as icons.** Built for **Litany of Light**: that talent refunds mana when the heal you just cast has a different name than the one before it. A heal still casting is dim and grey. When it finishes it is full color. Older heals snap to 50% opacity, then drop after 10 seconds, oldest first, at most 5. Outline, fade, and counts are in settings.
 
 Failed and interrupted casts never stay. Channel ticks do not add extra icons. Ranks of one spell count as the same heal.
 

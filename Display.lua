@@ -19,8 +19,7 @@ local PREVIEW = {
 	{ "Holy Nova", "Interface\\Icons\\Spell_Holy_HolyNova" },
 }
 
-local GOLD = { 1, 0.82, 0.20 }
-local WARN = { 0.86, 0.25, 0.25 }
+local BLACK = { r = 0, g = 0, b = 0 }
 
 local GetTime = GetTime
 local GameTooltip = GameTooltip
@@ -35,7 +34,6 @@ local coordBar
 local pool = {}
 local watching = false
 local lastAnimKey
-local combatStart
 local applyingCoords = false
 local Paint
 
@@ -277,45 +275,63 @@ local function PlaceMover(count, size, gap, grow)
 end
 
 local function MakeBorder(parent)
-	local border = {}
+	local border = { parent = parent }
 	local function Edge()
 		local tex = parent:CreateTexture(nil, "OVERLAY")
-		tex:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
-		tex:Hide()
+		tex:SetColorTexture(BLACK.r, BLACK.g, BLACK.b, 1)
 		return tex
 	end
 	border.top = Edge()
 	border.bottom = Edge()
 	border.left = Edge()
 	border.right = Edge()
-	border.top:SetHeight(2)
-	border.top:SetPoint("TOPLEFT", parent, "TOPLEFT", -1, 1)
-	border.top:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 1, 1)
-	border.bottom:SetHeight(2)
-	border.bottom:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", -1, -1)
-	border.bottom:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 1, -1)
-	border.left:SetWidth(2)
-	border.left:SetPoint("TOPLEFT", parent, "TOPLEFT", -1, 1)
-	border.left:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", -1, -1)
-	border.right:SetWidth(2)
-	border.right:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 1, 1)
-	border.right:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 1, -1)
 	return border
 end
 
-local function TintBorder(border, rgb)
-	local r, g, b = rgb[1], rgb[2], rgb[3]
+local function SizeBorder(border, px)
+	local parent = border.parent
+	border.top:SetHeight(px)
+	border.top:ClearAllPoints()
+	border.top:SetPoint("TOPLEFT", parent, "TOPLEFT", -px, px)
+	border.top:SetPoint("TOPRIGHT", parent, "TOPRIGHT", px, px)
+	border.bottom:SetHeight(px)
+	border.bottom:ClearAllPoints()
+	border.bottom:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", -px, -px)
+	border.bottom:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", px, -px)
+	border.left:SetWidth(px)
+	border.left:ClearAllPoints()
+	border.left:SetPoint("TOPLEFT", parent, "TOPLEFT", -px, px)
+	border.left:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", -px, -px)
+	border.right:SetWidth(px)
+	border.right:ClearAllPoints()
+	border.right:SetPoint("TOPRIGHT", parent, "TOPRIGHT", px, px)
+	border.right:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", px, -px)
+end
+
+local function TintBorder(border, color)
+	local r = color and color.r or 0
+	local g = color and color.g or 0
+	local b = color and color.b or 0
 	border.top:SetColorTexture(r, g, b, 1)
 	border.bottom:SetColorTexture(r, g, b, 1)
 	border.left:SetColorTexture(r, g, b, 1)
 	border.right:SetColorTexture(r, g, b, 1)
 end
 
-local function ShowBorder(border, shown)
-	border.top:SetShown(shown)
-	border.bottom:SetShown(shown)
-	border.left:SetShown(shown)
-	border.right:SetShown(shown)
+local function ApplyBorder(border, color, px)
+	if not px or px < 1 then
+		border.top:Hide()
+		border.bottom:Hide()
+		border.left:Hide()
+		border.right:Hide()
+		return
+	end
+	border.top:Show()
+	border.bottom:Show()
+	border.left:Show()
+	border.right:Show()
+	SizeBorder(border, px)
+	TintBorder(border, color)
 end
 
 local function MakeIcon()
@@ -350,20 +366,28 @@ local function LastSuccess(history)
 	return nil, nil
 end
 
-local function FadeAlpha(entry, now, fadeTime, peak)
-	if fadeTime <= 0 or InCombatLockdown() then
+-- Casting is dim. Newest finished heal is full. Older heals snap to dim
+-- as soon as a new one finishes, then expire after fadeTime.
+-- Second return is whether the expire clock still needs OnUpdate.
+local function IconAlpha(entry, isNewest, now, fadeTime, peak, dim, castAlpha)
+	if entry.status == "casting" then
+		return peak * castAlpha, false
+	end
+	if isNewest then
 		return peak, false
 	end
-	local born = entry.timestamp or now
-	local age = now - born
+	if fadeTime <= 0 then
+		return dim, false
+	end
+	local age = now - (entry.timestamp or now)
 	if age < fadeTime then
-		return peak, false
+		return dim, true
 	end
 	local k = 1 - (age - fadeTime) / FADE_DUR
 	if k <= 0 then
-		return 0, true
+		return 0, false
 	end
-	return peak * k, true
+	return dim * k, true
 end
 
 local function SlideDelta(grow)
@@ -408,23 +432,29 @@ local function PlaySlide(ic, restX, restY, grow, peak)
 	end)
 end
 
-local function VisibleCount(db, history, now)
-	local maxIcons = db.iconCount
-	local fadeTime = db.fadeTime
-	local n = math.min(#history, maxIcons)
-	if fadeTime > 0 and not InCombatLockdown() then
-		local visible = 0
-		for i = 1, n do
-			local age = now - (history[i].timestamp or now)
-			if age < fadeTime + FADE_DUR then
-				visible = i
+-- Drop older heals past fadeTime. The newest finished heal stays. Then drop
+-- the oldest if more than iconCount are showing.
+local function PruneHistory(history, now, fadeTime, maxIcons, successIndex)
+	if fadeTime > 0 then
+		local i = 1
+		while i <= #history do
+			local entry = history[i]
+			local keep = entry.status == "casting" or i == successIndex
+			if keep then
+				i = i + 1
 			else
-				break
+				local age = now - (entry.timestamp or now)
+				if age >= fadeTime + FADE_DUR then
+					table.remove(history, i)
+				else
+					i = i + 1
+				end
 			end
 		end
-		n = visible
 	end
-	return n
+	while #history > maxIcons do
+		history[#history] = nil
+	end
 end
 
 local function StopWatch()
@@ -446,25 +476,7 @@ function ns.OnStripUpdate()
 	Paint()
 end
 
-function ns.OnCombat(entering)
-	if entering then
-		combatStart = GetTime()
-		return
-	end
-	local start = combatStart or GetTime()
-	combatStart = nil
-	local dt = GetTime() - start
-	local history = ns.history
-	if type(history) ~= "table" or dt <= 0 then
-		ns.RefreshDisplay()
-		return
-	end
-	for i = 1, #history do
-		local entry = history[i]
-		if entry and type(entry.timestamp) == "number" then
-			entry.timestamp = entry.timestamp + dt
-		end
-	end
+function ns.OnCombat()
 	ns.RefreshDisplay()
 end
 
@@ -491,30 +503,31 @@ Paint = function()
 	if type(history) ~= "table" then
 		history = {}
 	end
-	local histCount = VisibleCount(db, history, now)
+	local successIndex = LastSuccess(history)
+	PruneHistory(history, now, db.fadeTime or 0, db.iconCount or 5, successIndex)
+	successIndex = LastSuccess(history)
+	local keepPct = db.keepOpacity or 50
+	local dim = peak * (keepPct / 100)
+	local castAlpha = (db.castOpacity or 75) / 100
+	local outlinePx = db.outlineSize or 1
+	local outlineColor = db.outline or BLACK
+	local histCount = #history
 	local unlocked = not db.lockPosition
 	local showPreview = unlocked and histCount == 0
 	local count = showPreview and db.iconCount or histCount
 
 	PlaceMover(math.max(count, 1), size, gap, grow)
 
-	local successIndex = LastSuccess(history)
-	local successEntry = successIndex and history[successIndex]
-	local pending = history[1]
-	local pendingRepeat = pending and pending.status == "casting" and successEntry
-		and not ns.IsDifferentHeal(successEntry.family, pending.family)
-
 	local needWatch = false
-	if db.fadeTime > 0 and histCount > 0 and not InCombatLockdown() then
-		needWatch = true
-	end
+	local newestAlpha = peak
 
 	for i = 1, MAX_ICONS do
 		local ic = pool[i]
 		if i <= count then
 			ic.frame:SetSize(size, size)
 			local x, y = OffsetFor(i, size, gap, grow)
-			if not ic.frame:GetScript("OnUpdate") then
+			local sliding = ic.frame:GetScript("OnUpdate")
+			if not sliding then
 				RestPoint(ic, x, y)
 			end
 			ic.tex:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
@@ -525,36 +538,31 @@ Paint = function()
 					ic.tex:SetTexture(entry.icon)
 				end
 				label = entry.name
-				local alpha, fading = FadeAlpha(entry, now, db.fadeTime, peak)
-				if entry.status == "casting" then
-					ic.tex:SetVertexColor(1, 1, 1, 0.85)
-					ic.frame:SetAlpha(alpha * 0.85)
-				else
-					ic.tex:SetVertexColor(1, 1, 1, 1)
+				local isNewest = i == successIndex
+				local alpha, ticking = IconAlpha(entry, isNewest, now, db.fadeTime, peak, dim, castAlpha)
+				ic.tex:SetVertexColor(1, 1, 1, 1)
+				if ic.tex.SetDesaturated then
+					ic.tex:SetDesaturated(entry.status == "casting")
+				end
+				if not sliding then
 					ic.frame:SetAlpha(alpha)
 				end
-				if fading then
+				if i == 1 then
+					newestAlpha = alpha
+				end
+				if ticking then
 					needWatch = true
 				end
-				local highlight = db.highlightLast and i == successIndex
-				if highlight then
-					TintBorder(ic.border, pendingRepeat and WARN or GOLD)
-				end
-				ShowBorder(ic.border, highlight)
-				if pendingRepeat and i == 1 and entry.status == "casting" then
-					TintBorder(ic.border, WARN)
-					ShowBorder(ic.border, true)
-					ic.tex:SetVertexColor(WARN[1], WARN[2], WARN[3], 1)
-				end
+				ApplyBorder(ic.border, outlineColor, outlinePx)
 			else
 				local preview = PREVIEW[((i - 1) % #PREVIEW) + 1]
 				ic.tex:SetTexture(preview[2])
 				ic.tex:SetVertexColor(1, 1, 1, 1)
-				ic.frame:SetAlpha(peak * 0.7)
-				ShowBorder(ic.border, db.highlightLast and i == 1)
-				if db.highlightLast and i == 1 then
-					TintBorder(ic.border, GOLD)
+				if ic.tex.SetDesaturated then
+					ic.tex:SetDesaturated(false)
 				end
+				ic.frame:SetAlpha(i == 1 and peak or dim)
+				ApplyBorder(ic.border, outlineColor, outlinePx)
 				label = preview[1]
 			end
 			ic.frame:Show()
@@ -573,7 +581,7 @@ Paint = function()
 			lastAnimKey = key
 			local ic = pool[1]
 			local x, y = OffsetFor(1, size, gap, grow)
-			PlaySlide(ic, x, y, grow, peak)
+			PlaySlide(ic, x, y, grow, newestAlpha)
 		end
 	elseif histCount == 0 then
 		lastAnimKey = nil

@@ -60,6 +60,7 @@ read_globals = {
 
 	"Settings",
 	"SettingsPanel",
+	"ColorPickerFrame",
 	"CreateSettingsButtonInitializer",
 	"MinimalSliderWithSteppersMixin",
 	"GameFontHighlightSmall",

@@ -177,6 +177,10 @@ local function ClassifyHeal(spellID)
 	if type(icon) ~= "number" and type(icon) ~= "string" then
 		icon = nil
 	end
+	if ns.IsNeverHeal(family) then
+		spellCache[id] = false
+		return nil
+	end
 	local heal = ns.IsKnownHealName(family)
 	if not heal then
 		local text = FetchSpellText(id)

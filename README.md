@@ -8,9 +8,9 @@ Target client: World of Warcraft **Forever**, release client (`_forever_`, `## I
 
 - A horizontal or vertical row of recent healing-spell icons, newest at the saved point. Older heals grow away from it, so that last-heal icon does not jump.
 - Only healing spells you cast. Failed and interrupted casts never stay. Channel ticks do not add extra icons. Ranks of the same spell share a name, matching Litany of Light.
-- A gold border on the newest finished heal. Starting the same heal again tints that cast red until it lands or is cancelled.
-- **Lock position**, **X**, **Y**, **Grow**, **Icon size**, **Icons shown**, **Icon spacing**, **Icon zoom**, **Opacity**, **Fade time**, **Animation**, and **Highlight last heal**. Turn **Lock position** off to drag the strip. Sample icons show where it will sit until a real heal is on screen. Type **X** and **Y** on the mover or in settings. Right-click it to lock.
-- Fade time pauses in combat. 0 keeps the icons.
+- Every icon has a 1 px black outline. A heal still casting is 75% opacity and desaturated. When it finishes it goes to 100% opacity and full color. Older heals snap to 50% opacity, still in color.
+- **Lock position**, **X**, **Y**, **Grow**, **Icon size**, **Icons shown**, **Icon spacing**, **Icon zoom**, **Opacity**, **Fade time**, **Casting opacity**, **Previous heal opacity**, **Animation**, **Outline size**, and **Outline color**. Turn **Lock position** off to drag the strip. Sample icons show where it will sit until a real heal is on screen. Type **X** and **Y** on the mover or in settings. Right-click it to lock.
+- Defaults: 5 icons. Older heals drop after 10 seconds. A sixth icon on the strip drops the oldest. The newest finished heal stays until a newer one finishes.
 - One minimap launcher, via LibDBIcon when present, otherwise a built-in button. On by default. The addon compartment and `/hh` open settings.
 
 ## Commands

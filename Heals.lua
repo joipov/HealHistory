@@ -46,6 +46,14 @@ local KNOWN_HEALS = {
 	["tranquility"] = true,
 }
 
+-- Damage spells that happen to heal you. Litany of Light only watches
+-- healing spells, so these never belong on the strip.
+local NEVER_HEALS = {
+	["devouring plague"] = true,
+	["vampiric embrace"] = true,
+	["vampiric touch"] = true,
+}
+
 function ns.FamilyKey(name)
 	if type(name) ~= "string" then
 		return nil
@@ -68,6 +76,31 @@ function ns.IsKnownHealName(family)
 	return KNOWN_HEALS[family] == true
 end
 
+function ns.IsNeverHeal(family)
+	if type(family) ~= "string" then
+		return false
+	end
+	return NEVER_HEALS[family] == true
+end
+
+-- Damage that only heals the caster is a leech (Devouring Plague), not a heal.
+-- Holy Nova still counts: it damages enemies and heals allies.
+local function IsLeechText(text)
+	if not text:find("damage", 1, true) then
+		return false
+	end
+	if not text:find("heal", 1, true) then
+		return false
+	end
+	if not (text:find("caster", 1, true) or text:find("yourself", 1, true)) then
+		return false
+	end
+	if text:find("friendly", 1, true) or text:find("ally", 1, true) or text:find("party", 1, true) then
+		return false
+	end
+	return true
+end
+
 -- "health" contains the letters of "heal", so strip it before the word test.
 -- Absorb-only spells (Power Word: Shield) are not Litany heals.
 function ns.MentionsHeal(text)
@@ -77,7 +110,20 @@ function ns.MentionsHeal(text)
 	text = text:lower()
 	text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
 	text = text:gsub("health", "")
+	if IsLeechText(text) then
+		return false
+	end
 	return text:find("heal", 1, true) ~= nil
+end
+
+function ns.CountsAsHeal(family, text)
+	if ns.IsNeverHeal(family) then
+		return false
+	end
+	if ns.IsKnownHealName(family) then
+		return true
+	end
+	return ns.MentionsHeal(text)
 end
 
 function ns.IsDifferentHeal(previousFamily, newFamily)

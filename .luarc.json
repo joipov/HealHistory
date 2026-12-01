@@ -57,6 +57,7 @@
     "StaticPopup_Show",
     "Settings",
     "SettingsPanel",
+    "ColorPickerFrame",
     "CreateSettingsButtonInitializer",
     "MinimalSliderWithSteppersMixin",
     "GameFontHighlightSmall",

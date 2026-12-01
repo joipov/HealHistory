@@ -4,6 +4,7 @@ local _, ns = ...
 
 local Settings = Settings
 local SettingsPanel = SettingsPanel
+local ColorPickerFrame = ColorPickerFrame
 local CreateSettingsButtonInitializer = CreateSettingsButtonInitializer
 
 local GROWS = {
@@ -82,7 +83,7 @@ function ns.InitOptions()
 	Settings.CreateCheckbox(
 		category,
 		enableSetting,
-		"Icon strip of healing spells you cast. The newest icon is the heal Litany of Light remembers."
+		"Icon strip of healing spells you cast. A heal still casting is dim and grey. The newest finished heal is full color. Older heals dim and then drop."
 	)
 
 	local lockSetting = Settings.RegisterAddOnSetting(
@@ -259,33 +260,60 @@ function ns.InitOptions()
 	AddSlider("HH_OPACITY", "opacity", "Opacity", "How solid the icons are.", 10, 100, 1, function(value)
 		return string.format("%.0f%%", value)
 	end)
-	AddSlider("HH_FADE", "fadeTime", "Fade time", "Seconds after which icons fade out of combat. 0 keeps them. The timer pauses in combat.", 0, 60, 1, function(value)
+	AddSlider("HH_FADE", "fadeTime", "Fade time", "Older heals are removed after this many seconds. Oldest also drop when more icons are showing than Icons shown. The newest finished heal stays. 0 keeps older heals until the count cap.", 0, 60, 1, function(value)
 		if value <= 0 then
 			return "Off"
 		end
 		return string.format("%.0f s", value)
 	end)
-	AddDropdown("HH_ANIM", "animation", "Animation", "How a new heal arrives on the strip.", ANIMS)
-
-	local highlightSetting = Settings.RegisterAddOnSetting(
-		category,
-		"HH_HIGHLIGHT",
-		"highlightLast",
-		ns.db,
-		Settings.VarType.Boolean,
-		"Highlight last heal",
-		defaults.highlightLast
-	)
-	optionSettings.highlightLast = highlightSetting
-	highlightSetting:SetValueChangedCallback(function()
-		ns.RefreshDisplay()
+	AddSlider("HH_CAST", "castOpacity", "Casting opacity", "Opacity while a heal is still being cast. That icon is also desaturated until it finishes.", 0, 100, 1, function(value)
+		return string.format("%.0f%%", value)
 	end)
-	local highlightInit = Settings.CreateCheckbox(
-		category,
-		highlightSetting,
-		"Gold border on the newest finished heal, the one Litany of Light remembers. A recast of that same heal is marked red while it is still casting."
-	)
-	GateOn(highlightInit)
+	AddSlider("HH_KEEP", "keepOpacity", "Previous heal opacity", "Older finished heals snap to this as soon as a new heal finishes. The newest stays at full opacity and full color.", 0, 100, 1, function(value)
+		return string.format("%.0f%%", value)
+	end)
+	AddDropdown("HH_ANIM", "animation", "Animation", "How a new heal arrives on the strip.", ANIMS)
+	AddSlider("HH_OUTLINE", "outlineSize", "Outline size", "Outline around every icon, in pixels. 0 turns it off.", 0, 4, 1, function(value)
+		return string.format("%.0f px", value)
+	end)
+
+	local function AddColor(key, label, tooltip)
+		local fallback = ns.COLOR_DEFAULTS and ns.COLOR_DEFAULTS[key] or { 1, 1, 1 }
+		local function SetColor(r, g, b)
+			local row = ns.db[key]
+			if type(row) ~= "table" then
+				row = {}
+				ns.db[key] = row
+			end
+			row.r = Clamp(r, 0, 1, fallback[1])
+			row.g = Clamp(g, 0, 1, fallback[2])
+			row.b = Clamp(b, 0, 1, fallback[3])
+			ns.RefreshDisplay()
+		end
+		local function Open()
+			local row = ns.db[key]
+			local r = row and row.r or fallback[1]
+			local g = row and row.g or fallback[2]
+			local b = row and row.b or fallback[3]
+			ColorPickerFrame:SetupColorPickerAndShow({
+				r = r,
+				g = g,
+				b = b,
+				hasOpacity = false,
+				swatchFunc = function()
+					SetColor(ColorPickerFrame:GetColorRGB())
+				end,
+				cancelFunc = function()
+					SetColor(r, g, b)
+				end,
+			})
+		end
+		local initializer = CreateSettingsButtonInitializer(label, "Choose color", Open, tooltip, true)
+		GateOn(initializer)
+		Settings.RegisterInitializer(category, initializer)
+	end
+
+	AddColor("outline", "Outline color", "Color of the outline around every icon.")
 
 	local minimapSetting = Settings.RegisterAddOnSetting(
 		category,
