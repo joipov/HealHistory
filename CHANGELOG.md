@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1
+
+The X and Y settings rows no longer break the Blizzard settings list.
+
+### Fixed
+
+- Pixel offset rows create the settings callback handles Blizzard expects, so opening settings no longer errors.
+
 ## 1.0.0
 
 First release.
