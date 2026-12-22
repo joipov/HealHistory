@@ -41,11 +41,9 @@ read_globals = {
 
 	"CreateFrame",
 	"GetTime",
-	"InCombatLockdown",
 	"IsPlayerSpell",
 	"IsSpellKnownOrOverridesKnown",
 	"TooltipUtil",
-	"UnitCastingInfo",
 	"UnitChannelInfo",
 
 	"GameTooltip",

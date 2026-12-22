@@ -28,10 +28,6 @@ local function SecretBlocked(value)
 	return issecretvalue(value) and not canaccessvalue(value)
 end
 
-function ns.SecretBlocked(value)
-	return SecretBlocked(value)
-end
-
 function ns.ReadableString(value)
 	if type(value) ~= "string" or SecretBlocked(value) then
 		return nil
@@ -304,13 +300,6 @@ local function SucceedHeal(castGUID, spellID)
 	end
 	PushEntry(MakeEntry(info, "success", true))
 	ns.Debug("instant", info.name)
-end
-
-function ns.ClearHistory()
-	ns.history = {}
-	pendingByGUID = {}
-	activeChannelSpell = nil
-	ns.RefreshDisplay()
 end
 
 function ns.ShowTest()

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.2
+
+The strip no longer redraws every frame while older heals wait to fade.
+
+### Changed
+
+- Older heals keep a constant opacity until **Fade time** runs out, so the strip now sleeps until then. During the fade only the opacity changes. It looks the same.
+
+### Removed
+
+- Internal helpers that nothing called.
+
 ## 1.0.1
 
 The X and Y settings rows no longer break the Blizzard settings list.

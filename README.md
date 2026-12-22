@@ -21,6 +21,7 @@ Target client: World of Warcraft **Forever**, release client (`_forever_`, `## I
 | `/hh unlock` | Toggle the drag area |
 | `/hh reset` | Restore settings to defaults |
 | `/hh test` | Show sample healing icons |
+| `/hh debug` | Toggle debug chat |
 | `/hh help` | List these commands |
 
 ## Files
@@ -30,10 +31,11 @@ Loaded in TOC order; modules communicate only through the shared `ns` table.
 | File | Concern |
 | --- | --- |
 | `Database.lua` | SavedVariables defaults and validation |
-| `Heals.lua` | Spell-name identity and Litany of Light same-heal rule |
+| `Heals.lua` | Spell-name identity and which spells count as heals |
 | `Display.lua` | Icon strip, fade, drag position |
 | `Events.lua` | Successful and pending healing casts, login line |
 | `MinimapButton.lua` | LibDBIcon launcher or built-in button, addon compartment |
+| `Profile.lua` | Settings export and import as a string |
 | `Options.lua` | Settings panel, slash commands |
 
 ## Development

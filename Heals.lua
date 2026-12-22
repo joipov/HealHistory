@@ -115,25 +115,3 @@ function ns.MentionsHeal(text)
 	end
 	return text:find("heal", 1, true) ~= nil
 end
-
-function ns.CountsAsHeal(family, text)
-	if ns.IsNeverHeal(family) then
-		return false
-	end
-	if ns.IsKnownHealName(family) then
-		return true
-	end
-	return ns.MentionsHeal(text)
-end
-
-function ns.IsDifferentHeal(previousFamily, newFamily)
-	if type(newFamily) ~= "string" or newFamily == "" then
-		return false
-	end
-	if type(previousFamily) ~= "string" or previousFamily == "" then
-		return true
-	end
-	return previousFamily ~= newFamily
-end
-
-ns.KNOWN_HEALS = KNOWN_HEALS

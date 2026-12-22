@@ -436,7 +436,7 @@ local function SlashCommand(msg)
 		return
 	end
 	if msg == "help" then
-		ns.Print("Type /hh to open settings. /hh unlock toggles the drag area. /hh reset restores defaults. /hh test shows sample icons.")
+		ns.Print("Type /hh to open settings. /hh unlock toggles the drag area. /hh reset restores defaults. /hh test shows sample icons. /hh debug toggles debug chat.")
 		return
 	end
 	ns.OpenSettings()

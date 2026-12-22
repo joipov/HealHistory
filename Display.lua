@@ -21,6 +21,7 @@ local PREVIEW = {
 
 local BLACK = { r = 0, g = 0, b = 0 }
 
+local C_Timer = C_Timer
 local GetTime = GetTime
 local GameTooltip = GameTooltip
 local issecretvalue = issecretvalue
@@ -33,6 +34,7 @@ local edgeH
 local coordBar
 local pool = {}
 local watching = false
+local wakeTimer
 local lastAnimKey
 local applyingCoords = false
 local Paint
@@ -368,7 +370,8 @@ end
 
 -- Casting is dim. Newest finished heal is full. Older heals snap to dim
 -- as soon as a new one finishes, then expire after fadeTime.
--- Second return is whether the expire clock still needs OnUpdate.
+-- Second return is whether the icon is fading and needs OnUpdate. Third is
+-- the seconds left before its fade starts; the opacity is constant until then.
 local function IconAlpha(entry, isNewest, now, fadeTime, peak, dim, castAlpha)
 	if entry.status == "casting" then
 		return peak * castAlpha, false
@@ -381,7 +384,7 @@ local function IconAlpha(entry, isNewest, now, fadeTime, peak, dim, castAlpha)
 	end
 	local age = now - (entry.timestamp or now)
 	if age < fadeTime then
-		return dim, true
+		return dim, false, fadeTime - age
 	end
 	local k = 1 - (age - fadeTime) / FADE_DUR
 	if k <= 0 then
@@ -472,8 +475,52 @@ local function StartWatch()
 	frame:SetScript("OnUpdate", ns.OnStripUpdate)
 end
 
-function ns.OnStripUpdate()
+local function CancelWake()
+	if wakeTimer then
+		wakeTimer:Cancel()
+		wakeTimer = nil
+	end
+end
+
+local function OnWake()
+	wakeTimer = nil
 	Paint()
+end
+
+-- Runs only while an icon is fading, and only changes opacity. Every history
+-- or settings change paints in full, so pool[i] still shows history[i] here.
+function ns.OnStripUpdate()
+	local db = Cfg()
+	local history = ns.history
+	if not db or not db.enabled or type(history) ~= "table" then
+		Paint()
+		return
+	end
+	local now = GetTime()
+	local peak = PeakAlpha()
+	local dim = peak * ((db.keepOpacity or 50) / 100)
+	local castAlpha = (db.castOpacity or 75) / 100
+	local fadeTime = db.fadeTime or 0
+	local successIndex = LastSuccess(history)
+	local fading = false
+	for i = 1, math.min(#history, MAX_ICONS) do
+		local alpha, ticking = IconAlpha(history[i], i == successIndex, now, fadeTime, peak, dim, castAlpha)
+		if alpha <= 0 and i ~= successIndex and history[i].status ~= "casting" then
+			-- Fully faded: drop it and lay the strip out again.
+			Paint()
+			return
+		end
+		if ticking then
+			fading = true
+			local iconFrame = pool[i].frame
+			if not iconFrame:GetScript("OnUpdate") then
+				iconFrame:SetAlpha(alpha)
+			end
+		end
+	end
+	if not fading then
+		Paint()
+	end
 end
 
 function ns.OnCombat()
@@ -485,6 +532,7 @@ Paint = function()
 	if not db or not frame then
 		return
 	end
+	CancelWake()
 	if not db.enabled then
 		frame:Hide()
 		StopWatch()
@@ -519,6 +567,7 @@ Paint = function()
 	PlaceMover(math.max(count, 1), size, gap, grow)
 
 	local needWatch = false
+	local wakeIn
 	local newestAlpha = peak
 
 	for i = 1, MAX_ICONS do
@@ -539,7 +588,7 @@ Paint = function()
 				end
 				label = entry.name
 				local isNewest = i == successIndex
-				local alpha, ticking = IconAlpha(entry, isNewest, now, db.fadeTime, peak, dim, castAlpha)
+				local alpha, ticking, untilFade = IconAlpha(entry, isNewest, now, db.fadeTime, peak, dim, castAlpha)
 				ic.tex:SetVertexColor(1, 1, 1, 1)
 				if ic.tex.SetDesaturated then
 					ic.tex:SetDesaturated(entry.status == "casting")
@@ -552,6 +601,9 @@ Paint = function()
 				end
 				if ticking then
 					needWatch = true
+				end
+				if untilFade and (not wakeIn or untilFade < wakeIn) then
+					wakeIn = untilFade
 				end
 				ApplyBorder(ic.border, outlineColor, outlinePx)
 			else
@@ -587,6 +639,9 @@ Paint = function()
 		lastAnimKey = nil
 	end
 
+	if wakeIn then
+		wakeTimer = C_Timer.NewTimer(wakeIn, OnWake)
+	end
 	if needWatch then
 		StartWatch()
 	elseif not (frame.IsMoving and frame:IsMoving()) then
@@ -711,6 +766,7 @@ function ns.SetDisplayShown(shown)
 		if frame then
 			frame:Hide()
 			StopWatch()
+			CancelWake()
 		end
 		return
 	end

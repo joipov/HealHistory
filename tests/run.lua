@@ -1,7 +1,8 @@
 -- Unit tests for the client-free part of Heal History.
 --   luajit tests/run.lua
 --   lua5.1 tests/run.lua
--- Database.lua, Heals.lua, and Profile.lua are loaded. The other files create frames.
+-- Database.lua, Heals.lua, and Profile.lua are plain Lua. Display.lua is run
+-- against stand-in frames. The other files are not loaded.
 
 local root = (arg and arg[0] or "tests/run.lua"):match("^(.*)[/\\]tests[/\\]") or "."
 
@@ -149,16 +150,9 @@ end)
 
 test("Devouring Plague is not a Litany heal", function()
 	eq(ns.IsNeverHeal("devouring plague"), true)
-	eq(ns.CountsAsHeal("devouring plague", "Damage caused by the Devouring Plague heals the caster."), false)
-	eq(ns.CountsAsHeal("flash heal", "Heals a friendly target for 500."), true)
-	eq(ns.CountsAsHeal("holy nova", "Causes Holy damage to enemies and healing to allies."), true)
-end)
-
-test("Litany of Light compares spell names, not ranks", function()
-	eq(ns.IsDifferentHeal("flash heal", "greater heal"), true, "swap")
-	eq(ns.IsDifferentHeal("flash heal", "flash heal"), false, "repeat")
-	eq(ns.IsDifferentHeal(nil, "flash heal"), true, "first")
-	eq(ns.IsDifferentHeal("flash heal", nil), false, "missing")
+	eq(ns.IsNeverHeal("flash heal"), false)
+	eq(ns.IsKnownHealName("devouring plague"), false)
+	eq(ns.IsKnownHealName("holy nova"), true)
 end)
 
 test("profile export roundtrips settings", function()
@@ -177,6 +171,99 @@ end)
 test("profile import rejects another addon", function()
 	ns.db = ns.LoadDB(nil)
 	eq(ns.ImportProfile("!JPV:IncomingText!{iconSize=48}"), nil, "other")
+end)
+
+-- A stand-in for any client frame, texture, or font string. It counts calls,
+-- and keeps scripts, alpha, shown state, and text.
+local function MockFrame()
+	local f = { calls = {}, scripts = {}, events = {}, shown = true, alpha = 1 }
+	local own = {
+		SetScript = function(self, name, fn) self.scripts[name] = fn end,
+		GetScript = function(self, name) return self.scripts[name] end,
+		SetAlpha = function(self, value) self.alpha = value end,
+		Show = function(self) self.shown = true end,
+		Hide = function(self) self.shown = false end,
+		SetText = function(self, value) self.text = value end,
+		RegisterEvent = function(self, event) self.events[event] = true end,
+		RegisterUnitEvent = function(self, event) self.events[event] = true end,
+		UnregisterEvent = function(self, event) self.events[event] = nil end,
+		GetFrameLevel = function() return 1 end,
+		IsMoving = function() return false end,
+		HasFocus = function() return false end,
+	}
+	return setmetatable(f, { __index = function(_, key)
+		if type(key) ~= "string" or not key:match("^%u") then
+			return nil
+		end
+		return function(self, ...)
+			self.calls[key] = (self.calls[key] or 0) + 1
+			if own[key] then
+				return own[key](self, ...)
+			end
+			if key:match("^Create") then
+				return MockFrame()
+			end
+			return nil
+		end
+	end })
+end
+
+test("the strip sleeps until a fade starts, then only changes opacity", function()
+	local now = 100
+	local frames, timers = {}, {}
+	_G.GetTime = function() return now end
+	_G.issecretvalue = function() return false end
+	_G.canaccessvalue = function() return true end
+	_G.GameTooltip = MockFrame()
+	_G.CreateFrame = function()
+		local f = MockFrame()
+		frames[#frames + 1] = f
+		return f
+	end
+	_G.C_Timer = { NewTimer = function(delay, fn)
+		local timer = { delay = delay, fn = fn, Cancel = function(self) self.cancelled = true end }
+		timers[#timers + 1] = timer
+		return timer
+	end }
+	ns.db = ns.LoadDB({ animation = "none" })
+	ns.db.animation = "none"
+	ns.history = {
+		{ name = "A", family = "a", status = "success", timestamp = 100 },
+		{ name = "B", family = "b", status = "success", timestamp = 97 },
+	}
+	load("Display.lua")
+	ns.InitDisplay()
+	local strip = frames[1]
+	eq(strip.scripts.OnUpdate, nil, "no frame updates while opacity is constant")
+	eq(#timers, 1, "one wake timer")
+	eq(timers[1].delay, 7, "wakes when the older heal starts to fade")
+
+	now = 107.75
+	timers[1].fn()
+	eq(strip.scripts.OnUpdate, ns.OnStripUpdate, "updates during the fade")
+	local layouts = strip.calls.Show
+	ns.OnStripUpdate()
+	eq(strip.calls.Show, layouts, "a fade step does not repaint the strip")
+	local icon
+	for i = 1, #frames do
+		if frames[i].alpha == 0.25 then
+			icon = frames[i]
+		end
+	end
+	eq(icon ~= nil, true, "half faded from 50%")
+
+	now = 108.6
+	ns.OnStripUpdate()
+	eq(#ns.history, 1, "the faded heal is dropped")
+	eq(icon.shown, false, "its icon is hidden")
+	eq(strip.scripts.OnUpdate, nil, "updates stop after the fade")
+
+	ns.history[2] = { name = "C", family = "c", status = "success", timestamp = now }
+	ns.RefreshDisplay()
+	local pending = timers[#timers]
+	ns.db.enabled = false
+	ns.SetDisplayShown(false)
+	eq(pending.cancelled, true, "disabling cancels the wake timer")
 end)
 
 if failed > 0 then
