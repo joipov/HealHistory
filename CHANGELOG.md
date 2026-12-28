@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3
+
+Maintenance release. Nothing changes in play.
+
+### Changed
+
+- The release build uses the current GitHub checkout action.
+
 ## 1.0.2
 
 The strip no longer redraws every frame while older heals wait to fade.
