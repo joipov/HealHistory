@@ -13,8 +13,6 @@ local C_Spell = C_Spell
 local C_TooltipInfo = C_TooltipInfo
 local GetTime = GetTime
 
-local MAX_HISTORY = 20
-
 local eventFrame = CreateFrame("Frame")
 local handlers = {}
 local spellCache = {}
@@ -202,16 +200,8 @@ local function ClassifyHeal(spellID)
 	return row
 end
 
-local function TrimHistory()
-	local history = ns.history
-	while #history > MAX_HISTORY do
-		history[#history] = nil
-	end
-end
-
 local function PushEntry(entry)
 	table.insert(ns.history, 1, entry)
-	TrimHistory()
 	ns.RefreshDisplay()
 end
 
@@ -241,7 +231,7 @@ local function FinishPending(castGUID, status)
 	RemoveEntry(entry)
 end
 
-local function MakeEntry(info, status, instant)
+local function MakeEntry(info, status)
 	return {
 		spellID = info.spellID,
 		name = info.name,
@@ -249,7 +239,6 @@ local function MakeEntry(info, status, instant)
 		icon = info.icon,
 		status = status,
 		timestamp = GetTime(),
-		instant = instant and true or nil,
 	}
 end
 
@@ -261,10 +250,9 @@ local function BeginHeal(castGUID, spellID)
 	if castGUID and pendingByGUID[castGUID] then
 		return
 	end
-	local entry = MakeEntry(info, "casting", false)
+	local entry = MakeEntry(info, "casting")
 	if castGUID then
 		pendingByGUID[castGUID] = entry
-		entry.castGUID = castGUID
 	end
 	PushEntry(entry)
 	ns.Debug("begin", info.name)
@@ -298,7 +286,7 @@ local function SucceedHeal(castGUID, spellID)
 			return
 		end
 	end
-	PushEntry(MakeEntry(info, "success", true))
+	PushEntry(MakeEntry(info, "success"))
 	ns.Debug("instant", info.name)
 end
 
@@ -362,8 +350,6 @@ function ns.ApplyWatching()
 		eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_STOP", "player")
 		eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 		eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player")
-		eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
-		eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 		eventsOn = true
 	else
 		if not eventsOn then
@@ -377,9 +363,11 @@ function ns.ApplyWatching()
 		eventFrame:UnregisterEvent("UNIT_SPELLCAST_STOP")
 		eventFrame:UnregisterEvent("UNIT_SPELLCAST_CHANNEL_START")
 		eventFrame:UnregisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
-		eventFrame:UnregisterEvent("PLAYER_REGEN_DISABLED")
-		eventFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
 		eventsOn = false
+		-- A cast in progress ends unseen, so its icon would never finish.
+		ns.history = {}
+		pendingByGUID = {}
+		activeChannelSpell = nil
 	end
 end
 
@@ -453,14 +441,6 @@ function handlers.UNIT_SPELLCAST_CHANNEL_STOP(_, castGUID)
 	if castGUID and pendingByGUID[castGUID] then
 		FinishPending(castGUID, "success")
 	end
-end
-
-function handlers.PLAYER_REGEN_DISABLED()
-	ns.OnCombat(true)
-end
-
-function handlers.PLAYER_REGEN_ENABLED()
-	ns.OnCombat(false)
 end
 
 eventFrame:SetScript("OnEvent", function(_, event, ...)

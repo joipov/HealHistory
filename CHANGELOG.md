@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.4
+
+Failed casts and the settings reset behave, and profile strings are read as data.
+
+### Fixed
+
+- Importing a profile string only reads data now. Before, a pasted string ran as Lua code.
+- X and Y boxes in settings always change their own setting. Blizzard reuses settings rows between addons, so a box could write to another row's setting.
+- The X and Y numbers follow the mover while you drag it.
+- **Reset settings** applies every change at once.
+- A failed cast no longer plays the slide animation again for the heal before it.
+- With one icon, a new cast no longer pushes out the last finished heal.
+
+### Changed
+
+- Turning the addon off clears the strip.
+
+### Removed
+
+- Internal helpers that nothing used.
+
 ## 1.0.3
 
 Maintenance release. Nothing changes in play.

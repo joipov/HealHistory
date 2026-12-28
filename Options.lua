@@ -43,6 +43,10 @@ function ns.OpenSettings()
 	Settings.OpenToCategory(ns.settingsCategory:GetID())
 end
 
+-- Number boxes by settings row. Blizzard shares its row frames between addons,
+-- so the box is not stored on the frame.
+local pixelBoxes = {}
+
 function ns.InitOptions()
 	if ns.settingsCategory then
 		return
@@ -138,7 +142,7 @@ function ns.InitOptions()
 					frame.cbrHandles = Settings.CreateCallbackHandleContainer()
 				end
 				origInit(self, frame)
-				local box = frame.pixelBox
+				local box = pixelBoxes[frame]
 				if not box then
 					box = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
 					box:SetAutoFocus(false)
@@ -147,32 +151,34 @@ function ns.InitOptions()
 					box:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
 					box:SetFontObject(GameFontHighlightSmall)
 					box:SetJustifyH("CENTER")
-					local function Commit()
-						local n = tonumber(box:GetText())
-						if type(n) == "number" and n == n then
-							setting:SetValue(math.floor(Clamp(n, lo, hi, defaults[key]) + 0.5))
-						else
-							box:SetText(tostring(ns.db[key]))
-						end
-					end
-					box:SetScript("OnEnterPressed", function()
-						Commit()
-						box:ClearFocus()
-					end)
-					box:SetScript("OnEscapePressed", function()
-						box.reverting = true
-						box:SetText(tostring(ns.db[key]))
-						box:ClearFocus()
-						box.reverting = false
-					end)
-					box:SetScript("OnEditFocusLost", function()
-						if box.reverting then
-							return
-						end
-						Commit()
-					end)
-					frame.pixelBox = box
+					pixelBoxes[frame] = box
 				end
+				-- The settings list reuses row frames, so bind this row every time.
+				local function Commit()
+					local n = tonumber(box:GetText())
+					if type(n) == "number" and n == n then
+						setting:SetValue(math.floor(Clamp(n, lo, hi, defaults[key]) + 0.5))
+					else
+						box:SetText(tostring(ns.db[key]))
+					end
+				end
+				box:SetScript("OnEnterPressed", function()
+					Commit()
+					box:ClearFocus()
+				end)
+				box:SetScript("OnEscapePressed", function()
+					box.reverting = true
+					box:SetText(tostring(ns.db[key]))
+					box:ClearFocus()
+					box.reverting = false
+				end)
+				box:SetScript("OnEditFocusLost", function()
+					if box.reverting then
+						return
+					end
+					Commit()
+				end)
+				box:Show()
 				if not box:HasFocus() then
 					box:SetText(tostring(ns.db[key]))
 				end
@@ -181,10 +187,11 @@ function ns.InitOptions()
 				if frame.cbrHandles then
 					frame.cbrHandles:Unregister()
 				end
+				if pixelBoxes[frame] then
+					pixelBoxes[frame]:Hide()
+				end
 			end
-			pcall(function()
-				GateOn(initializer)
-			end)
+			GateOn(initializer)
 			Settings.RegisterInitializer(category, initializer)
 		else
 			local options = Settings.CreateSliderOptions(lo, hi, 1)
@@ -362,13 +369,14 @@ function ns.InitOptions()
 		if not db or not defaults then
 			return
 		end
-		ns.ResetSettings(db)
+		-- SetValue first, so the open panel redraws each changed row.
 		for key, setting in pairs(optionSettings) do
 			local value = defaults[key]
 			if value ~= nil and setting:GetValue() ~= value then
 				setting:SetValue(value)
 			end
 		end
+		ns.ResetSettings(db)
 		if ns.ApplyPosition then
 			ns.ApplyPosition()
 		end

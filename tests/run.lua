@@ -35,9 +35,8 @@ local function test(name, fn)
 	end
 end
 
-test("LoadDB fills defaults and reports a first run", function()
+test("LoadDB fills defaults", function()
 	local db = ns.LoadDB(nil)
-	eq(ns.firstRun, true, "firstRun")
 	eq(db.enabled, true, "enabled")
 	eq(db.showMinimapButton, true, "showMinimapButton")
 	eq(db.lockPosition, true, "lockPosition")
@@ -64,11 +63,6 @@ test("LoadDB fills defaults and reports a first run", function()
 	eq(db.y, 160, "y")
 	eq(db.version, ns.DB_VERSION, "version")
 	eq(db.minimapIcon.minimapPos, 175, "minimapPos")
-end)
-
-test("LoadDB reports an existing save", function()
-	ns.LoadDB({})
-	eq(ns.firstRun, false, "firstRun")
 end)
 
 test("LoadDB keeps an explicit disabled state", function()
@@ -173,6 +167,38 @@ test("profile import rejects another addon", function()
 	eq(ns.ImportProfile("!JPV:IncomingText!{iconSize=48}"), nil, "other")
 end)
 
+test("profile import reads data and never runs code", function()
+	ns.db = ns.LoadDB(nil)
+	local head = "!JPV:HealHistory!"
+	for _, payload in ipairs({
+		"{[\"x\"]=(function() return 1 end)()}",
+		"{[\"x\"]=(\"y\"):rep(9)}",
+		"{[\"x\"]=1}, 2",
+		"{[\"x\"]=1",
+		"{[\"x\"]=\"open}",
+		"{[\"x\"]=nan}",
+		"",
+	}) do
+		eq(ns.ImportProfile(head .. payload), nil, payload)
+	end
+
+	local text = "quote \" slash \\ line\nreturn\r zero\0" .. "1 {[]=,}"
+	local before, seen = ns.LoadDB, nil
+	ns.LoadDB = function(data)
+		seen = data
+		return data
+	end
+	ns.db = { text = text, small = -0.00001, [3] = { on = true, off = false, empty = {} } }
+	local ok = ns.ImportProfile(ns.ExportProfile())
+	ns.LoadDB = before
+	eq(ok, true, "import")
+	eq(seen.text, text, "text")
+	eq(seen.small, -0.00001, "small")
+	eq(seen[3].on, true, "on")
+	eq(seen[3].off, false, "off")
+	eq(next(seen[3].empty), nil, "empty")
+end)
+
 -- A stand-in for any client frame, texture, or font string. It counts calls,
 -- and keeps scripts, alpha, shown state, and text.
 local function MockFrame()
@@ -264,6 +290,41 @@ test("the strip sleeps until a fade starts, then only changes opacity", function
 	ns.db.enabled = false
 	ns.SetDisplayShown(false)
 	eq(pending.cancelled, true, "disabling cancels the wake timer")
+end)
+
+test("a failed cast brings the last heal back without a second slide", function()
+	local frames = {}
+	_G.CreateFrame = function()
+		local f = MockFrame()
+		frames[#frames + 1] = f
+		return f
+	end
+	local function Sliding()
+		for i = 2, #frames do
+			if frames[i].scripts.OnUpdate then
+				return frames[i]
+			end
+		end
+	end
+	ns.db = ns.LoadDB({ iconCount = 1 })
+	local last = { name = "A", family = "a", status = "success", timestamp = 100 }
+	ns.history = { last }
+	load("Display.lua")
+	ns.InitDisplay()
+	Sliding().scripts.OnUpdate(Sliding(), 1)
+	eq(Sliding(), nil, "the first slide ends")
+
+	table.insert(ns.history, 1, { name = "B", family = "b", status = "casting", timestamp = 101 })
+	ns.RefreshDisplay()
+	eq(ns.history[2], last, "a cast keeps the last finished heal at one icon")
+	local icon = Sliding()
+	eq(icon ~= nil, true, "the new cast slides in")
+	table.remove(ns.history, 1)
+	ns.RefreshDisplay()
+	icon.scripts.OnUpdate(icon, 1)
+	eq(icon.alpha, 1, "a cast that fails mid-slide leaves full opacity")
+	ns.RefreshDisplay()
+	eq(Sliding(), nil, "the last heal does not slide again")
 end)
 
 if failed > 0 then

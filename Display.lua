@@ -35,7 +35,7 @@ local coordBar
 local pool = {}
 local watching = false
 local wakeTimer
-local lastAnimKey
+local newestAlpha = 1
 local applyingCoords = false
 local Paint
 
@@ -98,7 +98,7 @@ local function PaintCoordBar()
 		return
 	end
 	local x, y = db.x, db.y
-	if frame and frame.IsMoving and frame:IsMoving() then
+	if frame and frame.isMoving then
 		local _, _, _, fx, fy = frame:GetPoint(1)
 		if not SecretBlocked(fx) and type(fx) == "number" then
 			x = fx
@@ -203,6 +203,7 @@ local function OnEdgeDragStart()
 	end
 	GameTooltip:Hide()
 	frame:StartMoving()
+	frame.isMoving = true
 	frame:SetScript("OnUpdate", PaintCoordBar)
 end
 
@@ -212,6 +213,7 @@ local function OnEdgeDragStop()
 	end
 	frame:SetScript("OnUpdate", nil)
 	frame:StopMovingOrSizing()
+	frame.isMoving = false
 	SavePosition()
 	if watching then
 		frame:SetScript("OnUpdate", ns.OnStripUpdate)
@@ -411,10 +413,11 @@ local function RestPoint(ic, x, y)
 	ic.frame:SetPoint("CENTER", frame, "CENTER", x, y)
 end
 
-local function PlaySlide(ic, restX, restY, grow, peak)
+-- newestAlpha is read every frame: the cast can finish or fail during the slide.
+local function PlaySlide(ic, restX, restY, grow)
 	local dx, dy = SlideDelta(grow)
 	local elapsed = 0
-	ic.frame:SetAlpha(peak * 0.4)
+	ic.frame:SetAlpha(newestAlpha * 0.4)
 	RestPoint(ic, restX + dx, restY + dy)
 	ic.frame:SetScript("OnUpdate", function(self, dt)
 		elapsed = elapsed + dt
@@ -424,19 +427,20 @@ local function PlaySlide(ic, restX, restY, grow, peak)
 		end
 		local inv = 1 - t
 		local ease = 1 - inv * inv * inv
-		self:SetAlpha(peak * (0.4 + 0.6 * ease))
+		self:SetAlpha(newestAlpha * (0.4 + 0.6 * ease))
 		self:ClearAllPoints()
 		self:SetPoint("CENTER", frame, "CENTER", restX + dx * (1 - ease), restY + dy * (1 - ease))
 		if t >= 1 then
 			self:SetScript("OnUpdate", nil)
-			self:SetAlpha(peak)
+			self:SetAlpha(newestAlpha)
 			RestPoint(ic, restX, restY)
 		end
 	end)
 end
 
 -- Drop older heals past fadeTime. The newest finished heal stays. Then drop
--- the oldest if more than iconCount are showing.
+-- the oldest past iconCount, but never that newest finished heal: the cast in
+-- front of it can still fail.
 local function PruneHistory(history, now, fadeTime, maxIcons, successIndex)
 	if fadeTime > 0 then
 		local i = 1
@@ -455,8 +459,8 @@ local function PruneHistory(history, now, fadeTime, maxIcons, successIndex)
 			end
 		end
 	end
-	while #history > maxIcons do
-		history[#history] = nil
+	for i = #history, math.max(maxIcons, successIndex or 0) + 1, -1 do
+		history[i] = nil
 	end
 end
 
@@ -523,10 +527,6 @@ function ns.OnStripUpdate()
 	end
 end
 
-function ns.OnCombat()
-	ns.RefreshDisplay()
-end
-
 Paint = function()
 	local db = Cfg()
 	if not db or not frame then
@@ -562,13 +562,12 @@ Paint = function()
 	local histCount = #history
 	local unlocked = not db.lockPosition
 	local showPreview = unlocked and histCount == 0
-	local count = showPreview and db.iconCount or histCount
+	local count = showPreview and db.iconCount or math.min(histCount, db.iconCount)
 
 	PlaceMover(math.max(count, 1), size, gap, grow)
 
 	local needWatch = false
 	local wakeIn
-	local newestAlpha = peak
 
 	for i = 1, MAX_ICONS do
 		local ic = pool[i]
@@ -581,12 +580,10 @@ Paint = function()
 			end
 			ic.tex:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
 			local entry = history[i]
-			local label
 			if i <= histCount and entry then
 				if entry.icon then
 					ic.tex:SetTexture(entry.icon)
 				end
-				label = entry.name
 				local isNewest = i == successIndex
 				local alpha, ticking, untilFade = IconAlpha(entry, isNewest, now, db.fadeTime, peak, dim, castAlpha)
 				ic.tex:SetVertexColor(1, 1, 1, 1)
@@ -615,28 +612,23 @@ Paint = function()
 				end
 				ic.frame:SetAlpha(i == 1 and peak or dim)
 				ApplyBorder(ic.border, outlineColor, outlinePx)
-				label = preview[1]
 			end
 			ic.frame:Show()
-			ic.label = label
 		else
 			ic.frame:SetScript("OnUpdate", nil)
 			ic.frame:Hide()
-			ic.label = nil
 		end
 	end
 
-	if histCount > 0 and db.animation == "slide" then
-		local newest = history[1]
-		local key = newest and (newest.timestamp .. ":" .. (newest.family or ""))
-		if key and key ~= lastAnimKey then
-			lastAnimKey = key
-			local ic = pool[1]
+	-- Once per heal. A failed cast puts an older heal back in front, and that
+	-- one has already arrived.
+	local newest = history[1]
+	if newest and not newest.arrived then
+		newest.arrived = true
+		if db.animation == "slide" then
 			local x, y = OffsetFor(1, size, gap, grow)
-			PlaySlide(ic, x, y, grow, newestAlpha)
+			PlaySlide(pool[1], x, y, grow)
 		end
-	elseif histCount == 0 then
-		lastAnimKey = nil
 	end
 
 	if wakeIn then
@@ -644,7 +636,7 @@ Paint = function()
 	end
 	if needWatch then
 		StartWatch()
-	elseif not (frame.IsMoving and frame:IsMoving()) then
+	elseif not frame.isMoving then
 		StopWatch()
 	end
 end
